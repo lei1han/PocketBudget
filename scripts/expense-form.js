@@ -32,13 +32,15 @@ function applyKeyboardAction(action, amountInput) {
 
 function settleNoteKeyboard(options) {
   const generation = keyboardGeneration;
-  applyKeyboardAction(formKeyboard.onNoteSettled(keyboardSession));
-  $delay(0.05, function() {
-    if (generation === keyboardGeneration && keyboardSession.settled) blurInputs();
-  });
-  if (!options || !options.restore) return;
-  $delay(0.35, function() {
-    if (generation === keyboardGeneration && keyboardSession.settled) blurInputs();
+  const restore = !!(options && options.restore);
+  applyKeyboardAction(formKeyboard.onNoteSettled(keyboardSession, Date.now(), restore));
+  const planned = formKeyboard.planDelayedBlurs(keyboardSession, generation, restore);
+  planned.forEach(function(item) {
+    $delay(item.delayMs / 1000, function() {
+      if (formKeyboard.shouldRunDelayedBlur(item, keyboardSession, keyboardGeneration)) {
+        blurInputs();
+      }
+    });
   });
 }
 
@@ -141,6 +143,9 @@ function buildListData() {
           events: {
             ready: function(sender) {
               applyKeyboardAction(formKeyboard.onOpenAttempt(keyboardSession), sender);
+            },
+            didBeginEditing: function() {
+              formKeyboard.onAmountEditing(keyboardSession, Date.now());
             }
           }
         }

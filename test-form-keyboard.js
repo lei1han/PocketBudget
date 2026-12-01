@@ -44,4 +44,28 @@ const settledFirst = formKeyboard.createSession();
 formKeyboard.onNoteSettled(settledFirst);
 assert(formKeyboard.onOpenAttempt(settledFirst) === "ignore", "备注已完成后不能再自动聚焦");
 
+const t0 = 10000;
+const pickedLate = formKeyboard.createSession();
+formKeyboard.onNoteSettled(pickedLate, t0, true);
+const armed = formKeyboard.planDelayedBlurs(pickedLate, 3, true);
+assert(formKeyboard.shouldRunDelayedBlur(armed[1], pickedLate, 3) === true, "未再聚焦时应执行延迟收起");
+assert(formKeyboard.shouldRunDelayedBlur(armed[1], pickedLate, 4) === false, "新开一笔后旧定时器不应收起键盘");
+const other = formKeyboard.createSession();
+other.settled = true;
+other.focusEpoch = pickedLate.focusEpoch;
+assert(formKeyboard.shouldRunDelayedBlur(armed[1], other, 3) === false, "另一张表单的定时器不能收起当前键盘");
+
+formKeyboard.onNoteEditing(pickedLate);
+assert(formKeyboard.shouldRunDelayedBlur(armed[1], pickedLate, 3) === false, "点进备注后不要再收起键盘");
+
+const amountRestore = formKeyboard.createSession();
+formKeyboard.onNoteSettled(amountRestore, t0, true);
+const amountArmed = formKeyboard.planDelayedBlurs(amountRestore, 1, true);
+formKeyboard.onAmountEditing(amountRestore, t0 + 100);
+assert(amountRestore.focusEpoch === 0, "菜单关闭后短时间内的金额聚焦视为系统恢复");
+assert(formKeyboard.shouldRunDelayedBlur(amountArmed[1], amountRestore, 1) === true, "系统恢复的金额键盘仍应被收起");
+formKeyboard.onAmountEditing(amountRestore, t0 + 400);
+assert(amountRestore.focusEpoch === 1, "恢复窗口之后点金额算用户操作");
+assert(formKeyboard.shouldRunDelayedBlur(amountArmed[1], amountRestore, 1) === false, "用户再次点金额后不要收起键盘");
+
 console.log("form-keyboard tests passed");
