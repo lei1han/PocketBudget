@@ -2,6 +2,7 @@ const util = require("scripts/util");
 const calc = require("scripts/calc");
 const state = require("scripts/state");
 const notePresets = require("scripts/note-presets");
+const formKeyboard = require("scripts/form-keyboard");
 
 const COLOR_OK = "#007AFF";
 
@@ -10,6 +11,38 @@ const SECTION_TIME = 2;
 
 let selectedAt = new Date();
 let saveCallback = null;
+let keyboardSession = formKeyboard.createSession();
+let keyboardGeneration = 0;
+
+function blurInputs() {
+  ["exp-amount", "exp-note"].forEach(function(id) {
+    const input = $(id);
+    if (input && typeof input.blur === "function") input.blur();
+  });
+}
+
+function applyKeyboardAction(action, amountInput) {
+  if (action === "focus-amount") {
+    const amount = amountInput || $("exp-amount");
+    if (amount && typeof amount.focus === "function") amount.focus();
+    return;
+  }
+  if (action === "dismiss") blurInputs();
+}
+
+function settleNoteKeyboard(options) {
+  const generation = keyboardGeneration;
+  const restore = !!(options && options.restore);
+  applyKeyboardAction(formKeyboard.onNoteSettled(keyboardSession, Date.now(), restore));
+  const planned = formKeyboard.planDelayedBlurs(keyboardSession, generation, restore);
+  planned.forEach(function(item) {
+    $delay(item.delayMs / 1000, function() {
+      if (formKeyboard.shouldRunDelayedBlur(item, keyboardSession, keyboardGeneration)) {
+        blurInputs();
+      }
+    });
+  });
+}
 
 function formatAtLabel(date) {
   return util.formatDateTime(date);
@@ -31,11 +64,13 @@ function pickPresetMenu() {
     $ui.toast("暂无预设，请先在「备注」中添加");
     return;
   }
+  settleNoteKeyboard({ restore: true });
   $ui.menu({
     items: presets,
     handler: function(title, idx) {
       if (idx < 0 || title === undefined || title === null) return;
       setNote(String(title));
+      settleNoteKeyboard({ restore: true });
     }
   });
 }
@@ -68,6 +103,18 @@ function noteSectionRows() {
         make.left.right.inset(16);
         make.top.bottom.inset(8);
         make.height.greaterThanOrEqualTo(36);
+      },
+      events: {
+        didBeginEditing: function() {
+          formKeyboard.onNoteEditing(keyboardSession);
+        },
+        returned: function() {
+          settleNoteKeyboard();
+        },
+        didEndEditing: function() {
+          if (!keyboardSession.editingNote) return;
+          formKeyboard.onNoteSettled(keyboardSession);
+        }
       }
     }
   ];
@@ -95,7 +142,10 @@ function buildListData() {
           },
           events: {
             ready: function(sender) {
-              sender.focus();
+              applyKeyboardAction(formKeyboard.onOpenAttempt(keyboardSession), sender);
+            },
+            didBeginEditing: function() {
+              formKeyboard.onAmountEditing(keyboardSession, Date.now());
             }
           }
         }
@@ -204,6 +254,8 @@ function onListSelect(indexPath) {
 function open(onDone) {
   selectedAt = new Date();
   saveCallback = onDone || null;
+  keyboardGeneration += 1;
+  keyboardSession = formKeyboard.createSession();
 
   $ui.push({
     props: {
